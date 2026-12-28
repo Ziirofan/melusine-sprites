@@ -1,0 +1,150 @@
+import { atom, read, update } from 'claude-code'
+import type { EngineInterface as Engine, Register } from 'claude-code'
+
+import type { Pose } from '../types'
+
+const PANE = 'melusine'
+const TITLE = 'Mélusine'
+const SPRITE_COLUMNS = 22
+const SPRITE_ROWS = 16
+const SPRITE_KEY = 'sprite'
+const PANE_COLUMNS = 26
+const CELEBRATE_MS = 4000
+const SLEEP_AFTER_MS = 120_000
+
+const CAPTIONS: Record<Pose, string> = {
+  idle: 'Prête. Évidemment.',
+  'walk-a': 'Je fouille…',
+  'walk-b': 'Je fouille…',
+  run: 'Ça exécute, on court.',
+  back: 'Je réfléchis. Ne me presse pas.',
+  guard: "J'envoie un éclaireur.",
+  cast: 'Je réécris le réel.',
+  spell: 'Fait. Tu peux applaudir.',
+  hurt: 'Aïe. On en reparle.',
+  sleep: 'Zzz… réveille-moi.',
+}
+
+const READ_TOOLS = new Set(['Read', 'Grep', 'Glob', 'WebFetch', 'WebSearch', 'LS'])
+const WRITE_TOOLS = new Set(['Edit', 'Write', 'NotebookEdit', 'MultiEdit'])
+const SCOUT_TOOLS = new Set(['Agent', 'Task'])
+
+const pose = atom({ plugin: 'melusine-sprites', key: 'pose' } as const, 'idle' as Pose, {
+  shape: 'pose-1',
+})
+
+const sprites = new Map<Pose, string>()
+let walkStep = false
+let pendingTimer: { cancel: () => void } | undefined
+
+function poseForTool(tool: string): Pose {
+  if (READ_TOOLS.has(tool)) {
+    walkStep = !walkStep
+    return walkStep ? 'walk-a' : 'walk-b'
+  }
+  if (tool === 'Bash') return 'run'
+  if (WRITE_TOOLS.has(tool)) return 'cast'
+  if (SCOUT_TOOLS.has(tool)) return 'guard'
+  return 'back'
+}
+
+async function setPose($: Engine, next: Pose) {
+  pendingTimer?.cancel()
+  pendingTimer = undefined
+  await update($, pose, () => next)
+}
+
+function scheduleRest($: Engine, afterMs: number, then: Pose) {
+  pendingTimer?.cancel()
+  pendingTimer = $.clock.after(afterMs, () => {
+    void update($, pose, () => then)
+    pendingTimer =
+      then === 'sleep'
+        ? undefined
+        : $.clock.after(SLEEP_AFTER_MS, () => void update($, pose, () => 'sleep'))
+  })
+}
+
+export const register: Register = on => {
+  on('session.start', async ($, e, next) => {
+    await $.command.register({
+      name: 'melusine',
+      description: 'Rouvre le panneau de Mélusine',
+    })
+    await $.command.register({
+      name: 'melusine-diag',
+      description: "Dit pourquoi l'image de Mélusine ne s'affiche pas",
+    })
+    void $.ui.open({ id: PANE, title: TITLE, columns: PANE_COLUMNS })
+    await setPose($, 'idle')
+    scheduleRest($, SLEEP_AFTER_MS, 'sleep')
+    return next(e)
+  })
+
+  on('command.run', { command: 'melusine' }, async $ => {
+    await $.ui.open({ id: PANE, title: TITLE, columns: PANE_COLUMNS })
+    return { text: 'Mélusine est de retour dans son panneau.' }
+  })
+
+  on('command.run', { command: 'melusine-diag' }, async $ => {
+    const current = await read($, pose)
+    const png = sprites.get(current)
+    if (!png) return { text: `diag: aucun sprite en cache pour ${current} (panneau jamais dessiné en terminal ?)` }
+    const result = await $.ui.blit({ requestId: PANE, key: SPRITE_KEY, source: { png } })
+    return { text: `diag: ${JSON.stringify(result)}` }
+  })
+
+  on('turn.start', async ($, e, next) => {
+    if (e.agentId === undefined) await setPose($, 'back')
+    return next(e)
+  })
+
+  on('tool.call', async ($, e, next) => {
+    await setPose($, poseForTool(e.tool))
+    const ran = await next(e)
+    if (ran.isError === true) await setPose($, 'hurt')
+    return ran
+  })
+
+  on('turn.complete', async ($, e, next) => {
+    const done = await next(e)
+    if (e.agentId !== undefined) return done
+    const isSuccess = e.reason === 'answer'
+    await setPose($, isSuccess ? 'spell' : 'hurt')
+    scheduleRest($, CELEBRATE_MS, 'idle')
+    return done
+  })
+
+  on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
+    const current = await read($, pose)
+    const caption = CAPTIONS[current]
+
+    if (e.surface !== 'terminal') {
+      const { Box, Text } = $.ui.resolve(e)
+      return (
+        <Box flexDirection="column">
+          <Text italic>{caption}</Text>
+        </Box>
+      )
+    }
+
+    const { Box, Text, Image } = $.ui.resolve(e)
+    if (!sprites.has(current)) {
+      const { base64 } = await $.fs.read(`${$.plugin.root}/assets/${current}.png`, { as: 'bytes' })
+      sprites.set(current, base64)
+    }
+
+    return (
+      <Box flexDirection="column" alignItems="center">
+        <Image
+          key={SPRITE_KEY}
+          source={{ png: sprites.get(current)! }}
+          columns={SPRITE_COLUMNS}
+          rows={SPRITE_ROWS}
+          alt={`Mélusine (${current})`}
+        />
+        <Text italic>{caption}</Text>
+      </Box>
+    )
+  })
+}
