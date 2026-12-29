@@ -1,0 +1,13 @@
+{
+  "name": "melusine-sprites",
+  "description": "Mélusine, a pixel-art witch whose pose follows what Claude Code is doing.",
+  "owner": {
+    "name": "Ziirofan"
+  },
+  "plugins": [
+    {
+      "name": "melusine-sprites",
+      "source": "./"
+    }
+  ]
+}

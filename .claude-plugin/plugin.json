@@ -2,5 +2,8 @@
   "name": "melusine-sprites",
   "version": "0.1.0",
   "description": "Mélusine dans un panneau, sa pose suit ce que fait Claude",
-  "types": "./types/index.d.ts"
+  "types": "./types/index.d.ts",
+  "author": {
+    "name": "Ziirofan"
+  }
 }
