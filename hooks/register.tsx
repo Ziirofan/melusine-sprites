@@ -2,6 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface as Engine, Register } from 'claude-code'
 
 import type { Pose } from '../types'
+import { MINI, type Mini, type MiniCell } from './mini'
 
 const PANE = 'melusine'
 const TITLE = 'Mélusine'
@@ -15,6 +16,7 @@ const WALK_FRAME_MS = 250
 const CHIME_ASSET = 'assets/spell.wav'
 const CHIME_MIN_TURN_MS = 20_000
 const MUTED_KEY = 'muted'
+const MINI_KEY = 'mini'
 
 const CAPTIONS: Record<Pose, string> = {
   idle: 'Prête. Évidemment.',
@@ -37,6 +39,8 @@ const pose = atom({ plugin: 'melusine-sprites', key: 'pose' } as const, 'idle' a
   shape: 'pose-1',
 })
 
+const isMiniShown = atom({ plugin: 'melusine-sprites', key: 'isMiniShown' } as const, false)
+
 const sprites = new Map<Pose, string>()
 let pendingTimer: { cancel: () => void } | undefined
 let walkTicker: { cancel: () => void } | undefined
@@ -51,6 +55,17 @@ async function chimeIfEarned($: Engine) {
   const muted = (await $.store.get(MUTED_KEY)) === true
   if (!shouldChime(turnStartedAt, await $.clock.now(), muted)) return
   await $.audio.play({ asset: CHIME_ASSET }).catch(() => {})
+}
+
+export function miniFor(floatRows: number): Mini | undefined {
+  return MINI.length <= floatRows ? MINI : undefined
+}
+
+function miniGlyph([top, bottom]: MiniCell): { char: string; color?: string; backgroundColor?: string } {
+  if (top && bottom) return { char: '▀', color: top, backgroundColor: bottom }
+  if (top) return { char: '▀', color: top }
+  if (bottom) return { char: '▄', color: bottom }
+  return { char: ' ' }
 }
 
 function poseForTool(tool: string): Pose {
@@ -116,10 +131,16 @@ export const register: Register = on => {
       description: 'Coupe ou rend le carillon de fin de tâche',
     })
     await $.command.register({
+      name: 'melusine-mini',
+      description: 'Affiche ou range la mini-Mélusine au-dessus du prompt',
+    })
+    await $.command.register({
       name: 'melusine-diag',
       description: "Dit pourquoi l'image de Mélusine ne s'affiche pas",
     })
     void $.ui.open({ id: PANE, title: TITLE, columns: PANE_COLUMNS })
+    await update($, isMiniShown, () => false)
+    if ((await $.store.get(MINI_KEY)) === true) await update($, isMiniShown, () => true)
     await setPose($, 'idle')
     scheduleRest($, SLEEP_AFTER_MS, 'sleep')
     return next(e)
@@ -134,6 +155,33 @@ export const register: Register = on => {
     const muted = (await $.store.get(MUTED_KEY)) !== true
     await $.store.set(MUTED_KEY, muted)
     return { text: muted ? 'Mélusine se tait.' : 'Mélusine retrouve sa voix.' }
+  })
+
+  on('command.run', { command: 'melusine-mini' }, async $ => {
+    const shown = (await $.store.get(MINI_KEY)) !== true
+    await $.store.set(MINI_KEY, shown)
+    await update($, isMiniShown, () => shown)
+    return { text: shown ? 'Mini-Mélusine affichée.' : 'Mini-Mélusine rangée.' }
+  })
+
+  on('ui.render', { component: 'BesidePrompt' }, async ($, e, next) => {
+    const mini = miniFor(e.props.floatRows)
+    if (!mini || !(await read($, isMiniShown))) return next(e)
+    const { Box, Text } = $.ui.resolve(e)
+    return (
+      <Box width={0} height={1}>
+        <Box position="absolute" anchor="above" right={1} flexDirection="column">
+          {mini.map((row, y) => (
+            <Text key={`r${y}`}>
+              {row.map((cell, x) => {
+                const { char, ...colors } = miniGlyph(cell)
+                return <Text key={`c${x}`} {...colors}>{char}</Text>
+              })}
+            </Text>
+          ))}
+        </Box>
+      </Box>
+    )
   })
 
   on('command.run', { command: 'melusine-diag' }, async $ => {

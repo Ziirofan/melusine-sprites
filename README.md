@@ -33,6 +33,7 @@ claude plugin install melusine-sprites --marketplace Ziirofan/melusine-sprites
 
 - `/melusine` reopens the pane if you closed it.
 - `/melusine-mute` toggles the end-of-task chime (remembered across sessions).
+- `/melusine-mini` toggles a tiny half-block Mélusine floating above the prompt (fullscreen layout, needs 8 free rows). It is baked from `assets/mini.png` (12 × 16 px) by `scripts/make-mini.py`.
 - `/melusine-diag` explains why the image does not show.
 
 ## Requirements

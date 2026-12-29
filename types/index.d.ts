@@ -12,6 +12,6 @@ export type Pose =
 
 declare module 'claude-code' {
   interface PluginState {
-    'melusine-sprites': { pose: Shaped<Pose> }
+    'melusine-sprites': { pose: Shaped<Pose>; isMiniShown: boolean }
   }
 }

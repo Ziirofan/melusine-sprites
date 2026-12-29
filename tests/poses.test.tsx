@@ -1,6 +1,6 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { TestBody } from 'claude-code/testing'
-import { shouldChime } from '../hooks/register'
+import { miniFor, shouldChime } from '../hooks/register'
 
 const PANE = {
   plugin: 'melusine-sprites',
@@ -79,4 +79,35 @@ test('le carillon ne sonne que pour un tour long et sans sourdine', () => {
   expect(shouldChime(0, 5_000, false)).toBe(false)
   expect(shouldChime(0, 25_000, true)).toBe(false)
   expect(shouldChime(undefined, 25_000, false)).toBe(false)
+})
+
+const MINI_COMMAND = { ...MUTE_COMMAND, command: 'melusine-mini' } as const
+
+const BESIDE_PROMPT = {
+  plugin: 'melusine-sprites',
+  component: 'BesidePrompt',
+  surface: 'terminal',
+  props: { maxColumns: 40, floatRows: 20, floatColumns: 80, isWorking: false, view: {} },
+} as const
+
+async function miniCharacterCount($: Parameters<TestBody>[0]): Promise<number> {
+  const ui = await $.ui.mount(BESIDE_PROMPT)
+  const texts = await ui.findAll({ type: 'Text' })
+  await ui.unmount()
+  return texts.map(t => t.text ?? '').join('').replace(/\s/g, '').length
+}
+
+test('la mini-Mélusine est éteinte par défaut et /melusine-mini l\'allume', async ($, on) => {
+  mock.store(on)
+  expect(await miniCharacterCount($)).toBe(0)
+  expect((await $.command.run(MINI_COMMAND)).text).toBe('Mini-Mélusine affichée.')
+  expect(await miniCharacterCount($)).toBeGreaterThan(40)
+  expect((await $.command.run(MINI_COMMAND)).text).toBe('Mini-Mélusine rangée.')
+  expect(await miniCharacterCount($)).toBe(0)
+})
+
+test('la mini ne s\'affiche que si ses 8 lignes tiennent sous floatRows', () => {
+  expect(miniFor(20)?.length).toBe(8)
+  expect(miniFor(8)?.length).toBe(8)
+  expect(miniFor(7)).toBeUndefined()
 })
