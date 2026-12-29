@@ -12,6 +12,9 @@ const PANE_COLUMNS = 26
 const CELEBRATE_MS = 4000
 const SLEEP_AFTER_MS = 120_000
 const WALK_FRAME_MS = 250
+const CHIME_ASSET = 'assets/spell.wav'
+const CHIME_MIN_TURN_MS = 20_000
+const MUTED_KEY = 'muted'
 
 const CAPTIONS: Record<Pose, string> = {
   idle: 'Prête. Évidemment.',
@@ -38,6 +41,17 @@ const sprites = new Map<Pose, string>()
 let pendingTimer: { cancel: () => void } | undefined
 let walkTicker: { cancel: () => void } | undefined
 let walkFrame: Pose = 'walk-a'
+let turnStartedAt: number | undefined
+
+export function shouldChime(startedAt: number | undefined, now: number, muted: boolean): boolean {
+  return !muted && startedAt !== undefined && now - startedAt >= CHIME_MIN_TURN_MS
+}
+
+async function chimeIfEarned($: Engine) {
+  const muted = (await $.store.get(MUTED_KEY)) === true
+  if (!shouldChime(turnStartedAt, await $.clock.now(), muted)) return
+  await $.audio.play({ asset: CHIME_ASSET }).catch(() => {})
+}
 
 function poseForTool(tool: string): Pose {
   if (READ_TOOLS.has(tool)) return 'walk-a'
@@ -98,6 +112,10 @@ export const register: Register = on => {
       description: 'Rouvre le panneau de Mélusine',
     })
     await $.command.register({
+      name: 'melusine-mute',
+      description: 'Coupe ou rend le carillon de fin de tâche',
+    })
+    await $.command.register({
       name: 'melusine-diag',
       description: "Dit pourquoi l'image de Mélusine ne s'affiche pas",
     })
@@ -112,6 +130,12 @@ export const register: Register = on => {
     return { text: 'Mélusine est de retour dans son panneau.' }
   })
 
+  on('command.run', { command: 'melusine-mute' }, async $ => {
+    const muted = (await $.store.get(MUTED_KEY)) !== true
+    await $.store.set(MUTED_KEY, muted)
+    return { text: muted ? 'Mélusine se tait.' : 'Mélusine retrouve sa voix.' }
+  })
+
   on('command.run', { command: 'melusine-diag' }, async $ => {
     const current = await read($, pose)
     const png = sprites.get(current)
@@ -121,7 +145,10 @@ export const register: Register = on => {
   })
 
   on('turn.start', async ($, e, next) => {
-    if (e.agentId === undefined) await setPose($, 'back')
+    if (e.agentId === undefined) {
+      turnStartedAt = await $.clock.now()
+      await setPose($, 'back')
+    }
     return next(e)
   })
 
@@ -137,6 +164,7 @@ export const register: Register = on => {
     if (e.agentId !== undefined) return done
     const isSuccess = e.reason === 'answer'
     await setPose($, isSuccess ? 'spell' : 'hurt')
+    if (isSuccess) void chimeIfEarned($)
     scheduleRest($, CELEBRATE_MS, 'idle')
     return done
   })

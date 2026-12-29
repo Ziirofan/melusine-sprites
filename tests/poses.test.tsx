@@ -1,5 +1,6 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { TestBody } from 'claude-code/testing'
+import { shouldChime } from '../hooks/register'
 
 const PANE = {
   plugin: 'melusine-sprites',
@@ -58,4 +59,24 @@ test('après une lecture, la marche alterne walk-a et walk-b jusqu\'à la pose s
   await clock.advance(1000)
 
   expect(blits).toEqual(['walk-b.png', 'walk-a.png'])
+})
+
+const MUTE_COMMAND = {
+  command: 'melusine-mute',
+  args: '',
+  origin: { kind: 'composer' },
+  presentation: { isFullscreen: true, columns: 120 },
+} as const
+
+test('/melusine-mute bascule le son', async ($, on) => {
+  mock.store(on)
+  expect((await $.command.run(MUTE_COMMAND)).text).toBe('Mélusine se tait.')
+  expect((await $.command.run(MUTE_COMMAND)).text).toBe('Mélusine retrouve sa voix.')
+})
+
+test('le carillon ne sonne que pour un tour long et sans sourdine', () => {
+  expect(shouldChime(0, 25_000, false)).toBe(true)
+  expect(shouldChime(0, 5_000, false)).toBe(false)
+  expect(shouldChime(0, 25_000, true)).toBe(false)
+  expect(shouldChime(undefined, 25_000, false)).toBe(false)
 })
