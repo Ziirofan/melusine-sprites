@@ -1,4 +1,5 @@
-import { expect, test } from 'claude-code/testing'
+import { expect, mock, test } from 'claude-code/testing'
+import type { TestBody } from 'claude-code/testing'
 
 const PANE = {
   plugin: 'melusine-sprites',
@@ -15,9 +16,7 @@ const PANE = {
   },
 } as const
 
-async function captionAfter(
-  $: Parameters<Parameters<typeof test>[1]>[0],
-): Promise<string | undefined> {
+async function captionAfter($: Parameters<TestBody>[0]): Promise<string | undefined> {
   const ui = await $.ui.mount(PANE)
   const text = (await ui.find({ type: 'Text' }))?.text
   await ui.unmount()
@@ -40,4 +39,23 @@ test('Read la fait fouiller', async ($, on) => {
   on('tool.call', () => ({ result: {} }))
   await $.tool.call({ tool: 'Read', file_path: '/a' })
   expect(await captionAfter($)).toBe('Je fouille…')
+})
+
+test('après une lecture, la marche alterne walk-a et walk-b jusqu\'à la pose suivante', async ($, on) => {
+  const clock = mock.clock(on)
+  on('fs.read', (_, e) => ({ value: { base64: e.path.split('/').pop()! } }))
+  const blits: string[] = []
+  on('ui.blit', (_, e) => {
+    if ('source' in e && 'png' in e.source) blits.push(e.source.png)
+    return { value: {} }
+  })
+  on('tool.call', () => ({ result: {} }))
+
+  await $.tool.call({ tool: 'Read', file_path: '/a' })
+  await clock.advance(250)
+  await clock.advance(250)
+  await $.tool.call({ tool: 'Bash', command: 'ls' })
+  await clock.advance(1000)
+
+  expect(blits).toEqual(['walk-b.png', 'walk-a.png'])
 })

@@ -11,6 +11,7 @@ const SPRITE_KEY = 'sprite'
 const PANE_COLUMNS = 26
 const CELEBRATE_MS = 4000
 const SLEEP_AFTER_MS = 120_000
+const WALK_FRAME_MS = 250
 
 const CAPTIONS: Record<Pose, string> = {
   idle: 'Prête. Évidemment.',
@@ -34,23 +35,48 @@ const pose = atom({ plugin: 'melusine-sprites', key: 'pose' } as const, 'idle' a
 })
 
 const sprites = new Map<Pose, string>()
-let walkStep = false
 let pendingTimer: { cancel: () => void } | undefined
+let walkTicker: { cancel: () => void } | undefined
+let walkFrame: Pose = 'walk-a'
 
 function poseForTool(tool: string): Pose {
-  if (READ_TOOLS.has(tool)) {
-    walkStep = !walkStep
-    return walkStep ? 'walk-a' : 'walk-b'
-  }
+  if (READ_TOOLS.has(tool)) return 'walk-a'
   if (tool === 'Bash') return 'run'
   if (WRITE_TOOLS.has(tool)) return 'cast'
   if (SCOUT_TOOLS.has(tool)) return 'guard'
   return 'back'
 }
 
+async function spriteFor($: Engine, p: Pose): Promise<string> {
+  const cached = sprites.get(p)
+  if (cached) return cached
+  const { base64 } = await $.fs.read(`${$.plugin.root}/assets/${p}.png`, { as: 'bytes' })
+  sprites.set(p, base64)
+  return base64
+}
+
+// Swapping the keyed Image by blit avoids a full redraw on every frame.
+function startWalking($: Engine) {
+  if (walkTicker) return
+  walkFrame = 'walk-a'
+  walkTicker = $.clock.every(WALK_FRAME_MS, () => {
+    walkFrame = walkFrame === 'walk-a' ? 'walk-b' : 'walk-a'
+    void spriteFor($, walkFrame).then(png => {
+      if (walkTicker) return $.ui.blit({ requestId: PANE, key: SPRITE_KEY, source: { png } })
+    })
+  })
+}
+
+function stopWalking() {
+  walkTicker?.cancel()
+  walkTicker = undefined
+}
+
 async function setPose($: Engine, next: Pose) {
   pendingTimer?.cancel()
   pendingTimer = undefined
+  if (next === 'walk-a') startWalking($)
+  else stopWalking()
   await update($, pose, () => next)
 }
 
@@ -129,16 +155,13 @@ export const register: Register = on => {
     }
 
     const { Box, Text, Image } = $.ui.resolve(e)
-    if (!sprites.has(current)) {
-      const { base64 } = await $.fs.read(`${$.plugin.root}/assets/${current}.png`, { as: 'bytes' })
-      sprites.set(current, base64)
-    }
+    const png = await spriteFor($, current)
 
     return (
       <Box flexDirection="column" alignItems="center">
         <Image
           key={SPRITE_KEY}
-          source={{ png: sprites.get(current)! }}
+          source={{ png }}
           columns={SPRITE_COLUMNS}
           rows={SPRITE_ROWS}
           alt={`Mélusine (${current})`}
