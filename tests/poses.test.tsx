@@ -42,7 +42,7 @@ test('Read la fait fouiller', async ($, on) => {
   expect(await captionAfter($)).toBe('Je fouille…')
 })
 
-test('après une lecture, la marche alterne walk-a et walk-b jusqu\'à la pose suivante', async ($, on) => {
+test('après une lecture, la marche boucle de walk-1 à walk-6 jusqu\'à la pose suivante', async ($, on) => {
   const clock = mock.clock(on)
   on('fs.read', (_, e) => ({ value: { base64: e.path.split('/').pop()! } }))
   const blits: string[] = []
@@ -53,12 +53,11 @@ test('après une lecture, la marche alterne walk-a et walk-b jusqu\'à la pose s
   on('tool.call', () => ({ result: {} }))
 
   await $.tool.call({ tool: 'Read', file_path: '/a' })
-  await clock.advance(250)
-  await clock.advance(250)
+  for (let i = 0; i < 7; i++) await clock.advance(150)
   await $.tool.call({ tool: 'Bash', command: 'ls' })
   await clock.advance(1000)
 
-  expect(blits).toEqual(['walk-b.png', 'walk-a.png'])
+  expect(blits).toEqual(['walk-2.png', 'walk-3.png', 'walk-4.png', 'walk-5.png', 'walk-6.png', 'walk-1.png', 'walk-2.png'])
 })
 
 const MUTE_COMMAND = {

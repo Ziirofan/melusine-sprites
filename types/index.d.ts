@@ -1,7 +1,11 @@
 export type Pose =
   | 'idle'
-  | 'walk-a'
-  | 'walk-b'
+  | 'walk-1'
+  | 'walk-2'
+  | 'walk-3'
+  | 'walk-4'
+  | 'walk-5'
+  | 'walk-6'
   | 'run'
   | 'back'
   | 'guard'

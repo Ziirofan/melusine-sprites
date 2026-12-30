@@ -12,7 +12,8 @@ const SPRITE_KEY = 'sprite'
 const PANE_COLUMNS = 26
 const CELEBRATE_MS = 4000
 const SLEEP_AFTER_MS = 120_000
-const WALK_FRAME_MS = 250
+const WALK_FRAME_MS = 150
+const WALK_CYCLE = ['walk-1', 'walk-2', 'walk-3', 'walk-4', 'walk-5', 'walk-6'] as const satisfies readonly Pose[]
 const CHIME_ASSET = 'assets/spell.wav'
 const CHIME_MIN_TURN_MS = 20_000
 const MUTED_KEY = 'muted'
@@ -20,8 +21,12 @@ const MINI_KEY = 'mini'
 
 const CAPTIONS: Record<Pose, string> = {
   idle: 'Prête. Évidemment.',
-  'walk-a': 'Je fouille…',
-  'walk-b': 'Je fouille…',
+  'walk-1': 'Je fouille…',
+  'walk-2': 'Je fouille…',
+  'walk-3': 'Je fouille…',
+  'walk-4': 'Je fouille…',
+  'walk-5': 'Je fouille…',
+  'walk-6': 'Je fouille…',
   run: 'Ça exécute, on court.',
   back: 'Je réfléchis. Ne me presse pas.',
   guard: "J'envoie un éclaireur.",
@@ -44,7 +49,7 @@ const isMiniShown = atom({ plugin: 'melusine-sprites', key: 'isMiniShown' } as c
 const sprites = new Map<Pose, string>()
 let pendingTimer: { cancel: () => void } | undefined
 let walkTicker: { cancel: () => void } | undefined
-let walkFrame: Pose = 'walk-a'
+let walkStep = 0
 let turnStartedAt: number | undefined
 
 export function shouldChime(startedAt: number | undefined, now: number, muted: boolean): boolean {
@@ -69,7 +74,7 @@ function miniGlyph([top, bottom]: MiniCell): { char: string; color?: string; bac
 }
 
 function poseForTool(tool: string): Pose {
-  if (READ_TOOLS.has(tool)) return 'walk-a'
+  if (READ_TOOLS.has(tool)) return WALK_CYCLE[0]
   if (tool === 'Bash') return 'run'
   if (WRITE_TOOLS.has(tool)) return 'cast'
   if (SCOUT_TOOLS.has(tool)) return 'guard'
@@ -87,10 +92,10 @@ async function spriteFor($: Engine, p: Pose): Promise<string> {
 // Swapping the keyed Image by blit avoids a full redraw on every frame.
 function startWalking($: Engine) {
   if (walkTicker) return
-  walkFrame = 'walk-a'
+  walkStep = 0
   walkTicker = $.clock.every(WALK_FRAME_MS, () => {
-    walkFrame = walkFrame === 'walk-a' ? 'walk-b' : 'walk-a'
-    void spriteFor($, walkFrame).then(png => {
+    walkStep = (walkStep + 1) % WALK_CYCLE.length
+    void spriteFor($, WALK_CYCLE[walkStep]!).then(png => {
       if (walkTicker) return $.ui.blit({ requestId: PANE, key: SPRITE_KEY, source: { png } })
     })
   })
@@ -104,7 +109,7 @@ function stopWalking() {
 async function setPose($: Engine, next: Pose) {
   pendingTimer?.cancel()
   pendingTimer = undefined
-  if (next === 'walk-a') startWalking($)
+  if (next === WALK_CYCLE[0]) startWalking($)
   else stopWalking()
   await update($, pose, () => next)
 }
